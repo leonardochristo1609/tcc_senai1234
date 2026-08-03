@@ -1,0 +1,159 @@
+import os
+import bcrypt
+from flask import Flask, render_template, request, redirect, url_for
+import mysql.connector
+from werkzeug.utils import secure_filename
+ 
+app = Flask(__name__)
+ 
+UPLOAD_FOLDER = 'static/uploads'
+app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+ 
+def get_db_connection():
+    return mysql.connector.connect(
+        host="localhost",
+        user="root",        
+        password="123456",
+        database="banco_de_dados",
+        port=3306
+    )
+ 
+@app.route('/', methods=['GET', 'POST'])    
+def cadastro():
+    if request.method == 'POST':
+        email = request.form.get('email')
+        senha = request.form.get('senha')
+ 
+        conexao = get_db_connection()
+        cursor = conexao.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM usuarios WHERE email = %s", (email,))
+        usuario = cursor.fetchone()
+        conexao.close()
+ 
+        senha_ok = False
+        if usuario:
+            senha_hash = usuario['senha'].encode('utf-8')
+            senha_digitada = senha.encode('utf-8')
+            senha_ok = bcrypt.checkpw(senha_digitada, senha_hash)
+ 
+        if usuario and senha_ok:
+            if usuario.get('tipo') == 'comum':
+                return redirect(url_for('homeus'))
+
+        if usuario and senha_ok:
+                    if usuario.get('tipo') == 'admin':
+                        return redirect(url_for('home'))
+        else:
+            return render_template('cadastro.html', erro=True)
+ 
+    return render_template('cadastro.html')
+ 
+@app.route('/home')
+def home():
+    conexao = get_db_connection()
+    cursor = conexao.cursor()
+    cursor.execute("SELECT * FROM PRODUTOSS")
+    consulta_banco = cursor.fetchall()
+    conexao.close()
+    return render_template('home.html', consulta_banco=consulta_banco)
+ 
+@app.route('/devolucao_retirada', methods=['GET', 'POST'])
+def devolucao_retirada():
+    conexao = get_db_connection()
+    cursor = conexao.cursor()
+ 
+    if request.method == 'POST':
+        tipo = request.form['tipo']
+        produto_id = request.form['produto_id']
+        quantidade = int(request.form['quantidade'])
+ 
+        if tipo == 'Retirada':
+            cursor.execute("UPDATE PRODUTOSS SET quantidade_estoque = quantidade_estoque - %s WHERE id = %s", (quantidade, produto_id))
+        else:
+            cursor.execute("UPDATE PRODUTOSS SET quantidade_estoque = quantidade_estoque + %s WHERE id = %s", (quantidade, produto_id))
+ 
+        cursor.execute("INSERT INTO HISTORICO (tipo, produto_id, quantidade) VALUES (%s, %s, %s)", (tipo, produto_id, quantidade))
+        conexao.commit()
+        conexao.close()
+        return redirect(url_for('home'))
+ 
+    cursor.execute("SELECT * FROM PRODUTOSS")
+    consulta_banco = cursor.fetchall()
+    conexao.close()
+    return render_template('devolucao_retirada.html', consulta_banco=consulta_banco)
+ 
+@app.route('/admin')
+def admin():
+    return render_template('admin.html')
+ 
+@app.route('/adicionar_item')
+def adicionar_item():
+    return render_template('adicionaritem.html')
+
+@app.route('/devolucao_retiradaus')
+def devolucao_retiradaus():
+        conexao = get_db_connection()
+        cursor = conexao.cursor()
+     
+        if request.method == 'POST':
+            tipo = request.form['tipo']
+            produto_id = request.form['produto_id']
+            quantidade = int(request.form['quantidade'])
+     
+            if tipo == 'Retirada':
+                cursor.execute("UPDATE PRODUTOSS SET quantidade_estoque = quantidade_estoque - %s WHERE id = %s", (quantidade, produto_id))
+            else:
+                cursor.execute("UPDATE PRODUTOSS SET quantidade_estoque = quantidade_estoque + %s WHERE id = %s", (quantidade, produto_id))
+     
+            cursor.execute("INSERT INTO HISTORICO (tipo, produto_id, quantidade) VALUES (%s, %s, %s)", (tipo, produto_id, quantidade))
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for('home'))
+     
+        cursor.execute("SELECT * FROM PRODUTOSS")
+        consulta_banco = cursor.fetchall()
+        conexao.close()
+        return render_template('devolucao_retiradaus.html', consulta_banco=consulta_banco)
+
+@app.route('/homeus')
+def homeus():
+    return render_template('homeus.html')
+
+@app.route('/historico')
+def historico():
+    conexao = get_db_connection()
+    cursor = conexao.cursor()
+    cursor.execute("""
+        SELECT h.id, h.tipo, p.nome, h.quantidade, h.data_movimentacao 
+        FROM HISTORICO h 
+        JOIN PRODUTOSS p ON h.produto_id = p.id 
+        ORDER BY h.id DESC
+    """)
+    historico_dados = cursor.fetchall()
+    conexao.close()
+    return render_template('historico.html', historico=historico_dados)
+    
+ 
+@app.route('/salvar_item', methods=['POST'])
+def salvar_item():
+    nome = request.form.get('nome')
+    quantidade = request.form.get('quantidade_estoque')
+    descricao = request.form.get('descricao')
+    preco = request.form.get('preco')
+    categoria = request.form.get('categoria')
+    foto = request.form.get('foto')
+ 
+    conexao = get_db_connection()
+    cursor = conexao.cursor()
+    cursor.execute(
+        "INSERT INTO PRODUTOSS (nome, quantidade_estoque, descricao, preco, foto, categoria) VALUES (%s, %s, %s, %s, %s, %s)",
+        (nome, quantidade, descricao, preco, foto, categoria)
+    )
+    conexao.commit()
+    conexao.close()
+    return redirect(url_for('home'))
+
+if __name__ == '__main__':
+    app.run(debug=True)
+ 
